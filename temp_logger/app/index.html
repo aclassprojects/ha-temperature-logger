@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temperature Monitor</title>
+<style>
+:root{--ink:#16242f;--muted:#5d6b76;--line:#d9e0e5;--bg:#f3f5f7;--card:#fff;--accent:#00456e;
+--s0:#0b6fa4;--s1:#d1495b;--s2:#2e8b57;--s3:#c97a12}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.brand{display:flex;align-items:center;gap:14px}
+.brand img{height:68px;width:auto;max-width:240px;object-fit:contain}
+.brand img.round{width:68px;border-radius:50%;object-fit:cover}
+.by{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.by img{height:46px;width:auto}
+dialog{border:1px solid var(--line);border-radius:12px;padding:20px;width:min(640px,94vw);color:var(--ink)}
+dialog::backdrop{background:rgba(10,25,40,.45)}
+dialog h2{font-size:18px}dialog h3{font-size:14px;margin:18px 0 6px}
+dialog input[type=text],dialog select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:6px;width:100%}
+.srow{display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px;margin-bottom:8px;align-items:center}
+.dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;align-items:center}
+#setMsg{margin-right:auto;font-size:13px}
+footer{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);font-size:12px;margin-top:8px}
+footer img{height:26px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 12px}
+.muted{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.now{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.now .card{margin:0;border-top:4px solid var(--c)}
+.now .t{font-size:34px;font-weight:650;font-variant-numeric:tabular-nums}
+.now .warn{color:#b3261e;font-size:12px}
+.demo{background:#fff4d6;border:1px solid #e6c766;border-radius:8px;padding:8px 12px;margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-end;margin-bottom:12px}
+label.f{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:4px}
+input[type=date],input[type=time],select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+.days{display:flex;gap:4px;flex-wrap:wrap}
+.days label{border:1px solid var(--line);border-radius:6px;padding:6px 9px;cursor:pointer;user-select:none;background:#fff}
+.days input{display:none}
+.days label:has(input:checked){background:var(--accent);border-color:var(--accent);color:#fff}
+button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.link{border:none;background:none;color:var(--accent);padding:4px 6px;text-decoration:underline}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;color:var(--muted);font-weight:600}
+tr.total td{font-weight:650;border-top:2px solid var(--ink)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
+.scroll{overflow-x:auto}
+svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-top:6px}
+.summary{font-weight:600}
+.report-head{display:none}
+.empty{padding:24px;text-align:center;color:var(--muted)}
+@media print{
+ body{background:#fff;font-size:12px}main{max-width:none;padding:0}
+ .no-print,.now,.demo{display:none!important}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .report-head{display:block;margin-bottom:12px;border-bottom:2px solid var(--ink);padding-bottom:8px}
+ .card{border:none;padding:0;margin-bottom:18px;break-inside:auto}
+ .scroll{overflow:visible}tr{break-inside:avoid}thead{display:table-header-group}
+ .chart-card{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+<header class="no-print">
+  <div class="brand"><img class="clogo" alt="" hidden>
+    <div><h1 id="title">Temperature Monitor</h1><span class="muted" id="clock"></span></div></div>
+  <div class="by"><img src="static/a-class.png" alt="A Class Plumbing &amp; Electrical Ltd">
+    <button id="openSettings" hidden>Settings</button></div>
+</header>
+
+<dialog id="dlg">
+  <h2>Settings</h2>
+  <label class="f">Site name<input type="text" id="setSite" maxlength="60"></label>
+  <h3>Logging rate</h3>
+  <label class="f">Log a reading from every sensor
+    <select id="setPoll">
+      <option value="30">every 30 seconds</option><option value="60">every minute</option>
+      <option value="120">every 2 minutes</option><option value="300">every 5 minutes</option>
+      <option value="600">every 10 minutes</option><option value="900">every 15 minutes</option>
+      <option value="1800">every 30 minutes</option><option value="3600">every hour</option>
+    </select></label>
+  <div class="muted" style="margin-top:6px">This is how often the logger records the latest value Home Assistant has. Battery sensors decide for themselves when to send a new value, so logging faster than they report just repeats the last value.</div>
+  <h3>Sensors</h3>
+  <div class="muted" style="margin-bottom:8px">Display name, then the Home Assistant sensor. Start typing to pick from the temperature sensors Home Assistant knows about.</div>
+  <div id="setSensors"></div>
+  <datalist id="cands"></datalist>
+  <button id="addSensor">Add a sensor</button>
+  <div class="muted" style="margin-top:8px">Removing a sensor hides its history but does not delete it. Pointing a row at a different sensor starts a new history for it.</div>
+  <h3>Customer logo</h3>
+  <div class="muted" style="margin-bottom:8px">Shown top left on the page and on reports. PNG or JPEG.</div>
+  <input type="file" id="logoFile" accept="image/png,image/jpeg"> <button id="logoGo">Upload</button> <button id="logoDel">Remove logo</button>
+  <div id="logoMsg" class="muted" style="margin-top:6px"></div>
+  <h3>Import past readings</h3>
+  <div class="muted" style="margin-bottom:8px">Add earlier readings from a CSV file: either this page's own "Download readings" file, or lines of sensor ID, date and time, temperature. Readings already stored are never overwritten.</div>
+  <input type="file" id="impFile" accept=".csv,text/csv"> <button id="impGo">Import</button>
+  <div id="impMsg" class="muted" style="margin-top:6px"></div>
+  <div class="dlg-foot"><span id="setMsg"></span><button id="setCancel">Cancel</button><button class="primary" id="setSave">Save</button></div>
+</dialog>
+
+<div class="report-head">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:16px">
+    <div class="brand"><img class="clogo" alt="" hidden>
+      <div><h1 id="rtitle">Temperature Report</h1>
+      <div id="rfilter"></div>
+      <div class="muted" id="rmade"></div></div></div>
+    <img src="static/a-class.png" alt="A Class Plumbing &amp; Electrical Ltd" style="height:44px">
+  </div>
+</div>
+
+<div id="demo" class="demo" hidden>Demo mode: these are made-up readings so you can try the page. Turn off <b>demo_data</b> in the app configuration to log the real sensors.</div>
+<section class="now" id="now"></section>
+
+<section class="card no-print">
+  <h2>Filter</h2>
+  <div class="row">
+    <label class="f">Period
+      <select id="preset">
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="7" selected>Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="week">This week</option>
+        <option value="lastweek">Last week</option>
+        <option value="month">This month</option>
+        <option value="lastmonth">Last month</option>
+        <option value="year">This year</option>
+        <option value="custom">Custom dates</option>
+      </select></label>
+    <label class="f">From<input type="date" id="from"></label>
+    <label class="f">To<input type="date" id="to"></label>
+    <label class="f">Time from<input type="time" id="start" value="00:00"></label>
+    <label class="f">Time to<input type="time" id="end" value="00:00"></label>
+  </div>
+  <div class="row">
+    <div class="f"><span class="muted" style="font-size:12px">Sensors</span>
+      <div class="days" id="sens"></div></div>
+    <div class="f"><span class="muted" style="font-size:12px">Days of the week</span>
+      <div class="days" id="days"></div></div>
+    <div>
+      <button class="link" data-q="work">Mon-Fri 08:00-18:00</button>
+      <button class="link" data-q="weekdays">Weekdays</button>
+      <button class="link" data-q="weekend">Weekends</button>
+      <button class="link" data-q="all">All day, every day</button>
+    </div>
+  </div>
+  <div class="row" style="margin:0">
+    <button class="primary" id="apply">Apply filter</button>
+    <button id="print">Print / save report as PDF</button>
+    <button id="csv">Download readings (CSV)</button>
+    <span class="muted">Set both times the same for the whole day.</span>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Averages for the selected period</h2>
+  <div class="summary no-print" id="summary"></div>
+  <div class="scroll"><table id="stats"></table></div>
+</section>
+
+<section class="card chart-card">
+  <h2>Temperature over time</h2>
+  <div id="chart"></div>
+  <div class="legend" id="legend"></div>
+</section>
+
+<section class="card">
+  <h2>Daily breakdown <span class="muted">(average, with lowest and highest)</span></h2>
+  <div class="scroll"><table id="daily"></table></div>
+</section>
+<footer class="no-print"><span>Monitoring system by</span><img src="static/a-class.png" alt="A Class Plumbing &amp; Electrical Ltd"></footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const DAY = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const COL = ["var(--s0)","var(--s1)","var(--s2)","var(--s3)","#6a4c93","#444"];
+const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const nice = s => { const [y,m,d] = s.slice(0,10).split("-"); return `${d}/${m}/${y}` + (s.length>10 ? " "+s.slice(11,16) : ""); };
+const deg = v => v==null ? "-" : v.toFixed(1)+" °C";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("days").innerHTML = DAY.map((d,i)=>`<label><input type="checkbox" value="${i}" checked>${d}</label>`).join("");
+const dayBoxes = () => [...document.querySelectorAll("#days input")];
+const setDays = list => dayBoxes().forEach(b => b.checked = list.includes(+b.value));
+
+function applyPreset(){
+  const p = $("preset").value, t = new Date(); let a = new Date(t), b = new Date(t);
+  const monday = d => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay()+6)%7)); return x; };
+  if (p==="custom") return;
+  if (p==="yesterday"){ a.setDate(a.getDate()-1); b = new Date(a); }
+  else if (p==="7") a.setDate(a.getDate()-6);
+  else if (p==="30") a.setDate(a.getDate()-29);
+  else if (p==="week") a = monday(t);
+  else if (p==="lastweek"){ a = monday(t); a.setDate(a.getDate()-7); b = new Date(a); b.setDate(b.getDate()+6); }
+  else if (p==="month") a = new Date(t.getFullYear(), t.getMonth(), 1);
+  else if (p==="lastmonth"){ a = new Date(t.getFullYear(), t.getMonth()-1, 1); b = new Date(t.getFullYear(), t.getMonth(), 0); }
+  else if (p==="year") a = new Date(t.getFullYear(), 0, 1);
+  $("from").value = iso(a); $("to").value = iso(b);
+}
+$("preset").onchange = () => { applyPreset(); load(); };
+$("from").onchange = $("to").onchange = () => { $("preset").value = "custom"; };
+document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
+  const q = b.dataset.q;
+  if (q==="work"){ setDays([0,1,2,3,4]); $("start").value="08:00"; $("end").value="18:00"; }
+  if (q==="weekdays") setDays([0,1,2,3,4]);
+  if (q==="weekend") setDays([5,6]);
+  if (q==="all"){ setDays([0,1,2,3,4,5,6]); $("start").value="00:00"; $("end").value="00:00"; }
+  load();
+});
+
+function params(){
+  return new URLSearchParams({from:$("from").value, to:$("to").value,
+    days:dayBoxes().filter(b=>b.checked).map(b=>b.value).join(","),
+    sensors:[...document.querySelectorAll("#sens input")].filter(b=>b.checked).map(b=>b.value).join(","),
+    start:$("start").value||"00:00", end:$("end").value||"00:00"}).toString();
+}
+function describe(f){
+  const hm = m => String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+  const d = f.days.length===7 ? "every day" : f.days.join()==="0,1,2,3,4" ? "Monday to Friday"
+    : f.days.join()==="5,6" ? "Saturday and Sunday" : f.days.map(i=>DAY[i]).join(", ") || "no days selected";
+  const t = f.start===f.end ? "all day" : hm(f.start)+" to "+hm(f.end);
+  const r = f.from===f.to ? nice(f.from) : nice(f.from)+" to "+nice(f.to);
+  return `${r}, ${d}, ${t}`;
+}
+
+async function status(){
+  try{
+    const s = await (await fetch("api/status")).json();
+    document.title = s.site+" temperatures";
+    $("title").textContent = s.site+" temperatures"; $("rtitle").textContent = s.site+" temperature report";
+    $("clock").textContent = "Readings every "+(s.poll_seconds<60 ? s.poll_seconds+" sec" : Math.round(s.poll_seconds/60*10)/10+" min")+". Updated "+nice(s.now.replace(" ","T"));
+    $("demo").hidden = !s.demo; $("openSettings").hidden = !s.admin;
+    document.querySelectorAll(".clogo").forEach(im => {
+      if (!s.logo){ im.hidden = true; return; }
+      const src = "logo?v=" + s.logo; if (im.getAttribute("src") === src) return;
+      im.onload = () => { im.classList.toggle("round", Math.abs(im.naturalWidth - im.naturalHeight) <= im.naturalWidth * 0.03); im.hidden = false; };
+      im.onerror = () => { im.hidden = true; }; im.src = src; });
+    const key = s.sensors.map(x=>x.id+x.name).join("|");
+    if ($("sens").dataset.key !== key){
+      const off = new Set([...document.querySelectorAll("#sens input")].filter(b=>!b.checked).map(b=>b.value));
+      $("sens").dataset.key = key;
+      $("sens").innerHTML = s.sensors.map(x=>`<label><input type="checkbox" value="${esc(x.id)}" ${off.has(x.id)?"":"checked"}>${esc(x.name)}</label>`).join("");
+      document.querySelectorAll("#sens input").forEach(b => b.onchange = () => {
+        if (![...document.querySelectorAll("#sens input")].some(i=>i.checked)) b.checked = true;
+        load(); });
+    }
+    $("now").innerHTML = s.sensors.map((x,i)=>`<div class="card" style="--c:${COL[i%COL.length]}">
+      <div class="muted">${esc(x.name)}</div><div class="t">${x.temp==null?"-":x.temp.toFixed(1)+"°"}</div>
+      <div class="muted">${x.at?"at "+nice(x.at.replace(" ","T")):"No readings yet"}</div>
+      ${x.error?`<div class="warn">${esc(x.error)}</div>`:x.stale?`<div class="warn">No new reading recently</div>`:""}</div>`).join("")
+      || `<div class="card empty">No sensors configured yet.</div>`;
+  }catch(e){ $("clock").textContent = "Cannot reach the logger"; }
+}
+
+function chart(data){
+  const W=1000,H=360,L=46,R=12,T=12,B=34, ids=data.sensors.map(s=>s.id);
+  const ci = data.sensors.map(s => s.i % COL.length);
+  const pts = ids.map(id => (data.series[id]||[]).map(([t,v])=>[Date.parse(t+":00Z"),v]));
+  const all = pts.flat();
+  if(!all.length){ $("chart").innerHTML = `<div class="empty">No readings match this filter.</div>`; $("legend").innerHTML=""; return; }
+  let x0=Math.min(...all.map(p=>p[0])), x1=Math.max(...all.map(p=>p[0]));
+  if (x1===x0) x1 = x0+3600e3;
+  let y0=Math.floor(Math.min(...all.map(p=>p[1]))-1), y1=Math.ceil(Math.max(...all.map(p=>p[1]))+1);
+  const X=t=>L+(t-x0)/(x1-x0)*(W-L-R), Y=v=>T+(y1-v)/(y1-y0)*(H-T-B);
+  let g="";
+  const step = Math.max(1, Math.ceil((y1-y0)/7));
+  for(let v=Math.ceil(y0/step)*step; v<=y1; v+=step)
+    g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e8ec"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="#5d6b76">${v}°</text>`;
+  const span=x1-x0, n=6;
+  for(let i=0;i<=n;i++){ const t=x0+span*i/n, d=new Date(t).toISOString();
+    const lab = span<=2*864e5 ? d.slice(8,10)+"/"+d.slice(5,7)+" "+d.slice(11,16) : d.slice(8,10)+"/"+d.slice(5,7);
+    g+=`<text x="${X(t)}" y="${H-10}" text-anchor="${i===0?"start":i===n?"end":"middle"}" font-size="12" fill="#5d6b76">${lab}</text>`; }
+  const gap = data.bucket_minutes*60e3*1.6;
+  pts.forEach((p,i)=>{ let d="", prev=null;
+    p.forEach(([t,v])=>{ d+=(prev===null||t-prev>gap?"M":"L")+X(t).toFixed(1)+" "+Y(v).toFixed(1); prev=t; });
+    g+=`<path d="${d}" fill="none" stroke="${COL[ci[i]]}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (p.length<60) p.forEach(([t,v])=> g+=`<circle cx="${X(t).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2" fill="${COL[ci[i]]}"/>`);
+  });
+  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature chart">${g}</svg>`;
+  const b=data.bucket_minutes;
+  $("legend").innerHTML = data.sensors.map((s,i)=>`<span><span class="dot" style="background:${COL[ci[i]]}"></span>${esc(s.name)}</span>`).join("")
+    + `<span class="muted">Each point is a ${b>=1440?"daily":b>=60?(b/60)+"-hour":b+"-minute"} average</span>`;
+}
+
+async function load(){
+  let data;
+  try{ data = await (await fetch("api/query?"+params())).json(); }
+  catch(e){ $("summary").textContent="Could not load data."; return; }
+  if(data.error){ $("summary").textContent = data.error; return; }
+  const text = describe(data.filter) + (data.filter.all_sensors ? "" : ", " + data.sensors.map(s=>s.name).join(" and ") + " only");
+  $("summary").textContent = "Showing: "+text;
+  $("rfilter").textContent = "Period: "+text;
+  $("rmade").textContent = "Report produced "+new Date().toLocaleString("en-GB");
+  const dot = i => `<span class="dot" style="background:${COL[data.sensors[i].i%COL.length]}"></span>`;
+  $("stats").innerHTML = `<thead><tr><th>Sensor</th><th>Average</th><th>Lowest</th><th>When</th><th>Highest</th><th>When</th><th>Readings</th></tr></thead><tbody>`
+    + data.sensors.map((s,i)=>{ const x=data.stats[s.id];
+      return x ? `<tr><td>${dot(i)}${esc(s.name)}</td><td><b>${deg(x.avg)}</b></td><td>${deg(x.min)}</td><td>${nice(x.min_at.replace(" ","T"))}</td><td>${deg(x.max)}</td><td>${nice(x.max_at.replace(" ","T"))}</td><td>${x.count}</td></tr>`
+               : `<tr><td>${dot(i)}${esc(s.name)}</td><td colspan="6" style="text-align:left" class="muted">No readings in this period</td></tr>`; }).join("")
+    + (data.overall.count && data.sensors.length > 1 ? `<tr class="total"><td>${data.filter.all_sensors ? "All sensors" : "Selected sensors"}</td><td>${deg(data.overall.avg)}</td><td>${deg(data.overall.min)}</td><td></td><td>${deg(data.overall.max)}</td><td></td><td>${data.overall.count}</td></tr>` : "")
+    + "</tbody>";
+  chart(data);
+  $("daily").innerHTML = data.daily.length ? `<thead><tr><th>Date</th>${data.sensors.map(s=>`<th>${esc(s.name)}</th>`).join("")}</tr></thead><tbody>`
+    + data.daily.map(d=>{ const wd = DAY[(new Date(d.date+"T12:00:00Z").getUTCDay()+6)%7];
+      return `<tr><td>${wd} ${nice(d.date)}</td>${data.sensors.map(s=>{ const v=d.values[s.id];
+        return `<td>${v?`<b>${v[0].toFixed(1)}</b> <span class="muted">(${v[1].toFixed(1)} to ${v[2].toFixed(1)})</span>`:"-"}</td>`; }).join("")}</tr>`; }).join("") + "</tbody>"
+    : `<tbody><tr><td class="empty">No readings match this filter.</td></tr></tbody>`;
+}
+function sensorRow(s){
+  const d = document.createElement("div"); d.className = "srow";
+  d.innerHTML = `<input type="text" placeholder="Name, e.g. Workshop" maxlength="40" value="${esc(s.name||"")}">
+    <input type="text" list="cands" placeholder="sensor.example_temperature" value="${esc(s.entity_id||"")}">
+    <button title="Remove this sensor">Remove</button>`;
+  d.querySelector("button").onclick = () => d.remove();
+  $("setSensors").appendChild(d);
+}
+$("openSettings").onclick = async () => {
+  $("setMsg").textContent = "";
+  let c;
+  try{ c = await (await fetch("api/settings")).json(); }catch(e){ c = {error:"Could not load settings"}; }
+  if (c.error){ alertMsg(c.error); return; }
+  $("setSite").value = c.site_name;
+  if (![...$("setPoll").options].some(o => +o.value === c.poll_seconds))
+    $("setPoll").add(new Option("every "+c.poll_seconds+" seconds", c.poll_seconds));
+  $("setPoll").value = c.poll_seconds;
+  $("setSensors").innerHTML = ""; c.sensors.forEach(sensorRow);
+  $("cands").innerHTML = (c.candidates||[]).map(x => `<option value="${esc(x.entity_id)}">${esc(x.label)} (${esc(x.state)})</option>`).join("");
+  $("dlg").showModal();
+};
+function alertMsg(t){ $("summary").textContent = t; }
+$("addSensor").onclick = () => sensorRow({});
+$("setCancel").onclick = () => $("dlg").close();
+$("setSave").onclick = async () => {
+  const sensors = [...document.querySelectorAll("#setSensors .srow")].map(r => { const i = r.querySelectorAll("input");
+    return {name:i[0].value.trim(), entity_id:i[1].value.trim().toLowerCase()}; }).filter(x => x.entity_id);
+  const bad = sensors.find(x => !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(x.entity_id));
+  if (bad){ $("setMsg").textContent = `"${bad.entity_id}" is not a valid sensor ID`; return; }
+  $("setMsg").textContent = "Saving...";
+  try{
+    const r = await (await fetch("api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({site_name:$("setSite").value, poll_seconds:+$("setPoll").value, sensors})})).json();
+    if (r.error){ $("setMsg").textContent = r.error; return; }
+    $("dlg").close(); setTimeout(() => { status(); load(); }, 1500);
+  }catch(e){ $("setMsg").textContent = "Could not save"; }
+};
+const sendLogo = async body => {
+  try{
+    const r = await (await fetch("api/logo", {method:"POST", headers:{"Content-Type":"application/octet-stream"}, body})).json();
+    $("logoMsg").textContent = r.error ? r.error : r.logo ? "Logo saved." : "Logo removed."; status();
+  }catch(e){ $("logoMsg").textContent = "Could not save the logo."; }
+};
+$("logoGo").onclick = () => { const f = $("logoFile").files[0]; if (!f){ $("logoMsg").textContent = "Choose an image first."; return; } sendLogo(f); };
+$("logoDel").onclick = () => sendLogo(new Blob([]));
+$("impGo").onclick = async () => {
+  const f = $("impFile").files[0];
+  if (!f){ $("impMsg").textContent = "Choose a CSV file first."; return; }
+  $("impMsg").textContent = "Importing...";
+  try{
+    const r = await (await fetch("api/import", {method:"POST", headers:{"Content-Type":"text/csv"}, body: await f.text()})).json();
+    $("impMsg").textContent = r.error ? r.error : `Added ${r.added} readings (${r.from} to ${r.to}). ${r.already_present} were already stored, ${r.skipped} lines skipped.`
+      + (r.unmatched_sensor_names ? ` ${r.unmatched_sensor_names} lines had a sensor name that is not in your sensor list.` : "")
+      + (r.unknown_sensors && r.unknown_sensors.length ? " Not in your sensor list: " + r.unknown_sensors.join(", ") : "");
+    load();
+  }catch(e){ $("impMsg").textContent = "Import failed."; }
+};
+$("apply").onclick = load;
+$("print").onclick = async () => { await load(); window.print(); };
+$("csv").onclick = () => { location.href = "api/export.csv?"+params(); };
+applyPreset(); status(); load();
+setInterval(status, 60000);
+</script>
+</body>
+</html>

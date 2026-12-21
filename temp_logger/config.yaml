@@ -1,0 +1,32 @@
+name: "Temperature Logger"
+version: "1.4.0"
+slug: "temp_logger"
+url: "https://github.com/aclassprojects/ha-temperature-logger"
+description: "Logs temperature sensors and serves a web page with filters, averages and printable reports"
+arch:
+  - aarch64
+  - amd64
+init: false
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_icon: "mdi:thermometer-lines"
+panel_title: "Temperatures"
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: "Web page (direct access from the local network, no login)"
+options:
+  site_name: "Temperature Monitor"
+  poll_seconds: 300
+  demo_data: false
+  settings_on_direct_page: false
+  sensors: []
+schema:
+  site_name: str
+  poll_seconds: "int(30,3600)"
+  demo_data: bool
+  settings_on_direct_page: bool
+  sensors:
+    - entity_id: str
+      name: str
