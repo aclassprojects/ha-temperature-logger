@@ -58,7 +58,12 @@ def clean_config(src):
         if not ENTITY_RE.match(eid) or eid in seen:
             continue
         seen.add(eid)
-        sensors.append({"entity_id": eid, "name": (str(s.get("name") or "").strip() or eid)[:40]})
+        hum = s.get("humidity_entity")
+        if hum is None:  # not set: assume the matching humidity sensor of the same device
+            hum = eid[:-len("_temperature")] + "_humidity" if eid.endswith("_temperature") else ""
+        hum = str(hum).strip().lower()
+        sensors.append({"entity_id": eid, "name": (str(s.get("name") or "").strip() or eid)[:40],
+                        "humidity_entity": hum if ENTITY_RE.match(hum) else ""})
     return {"site_name": site, "poll_seconds": max(30, min(3600, poll)), "sensors": sensors[:12]}
 
 
@@ -77,7 +82,7 @@ def load_config():
         pass
     cfg = clean_config(src)
     if DEMO and not cfg["sensors"]:
-        cfg["sensors"] = [{"entity_id": f"sensor.demo_{i}", "name": n} for i, n in
+        cfg["sensors"] = [{"entity_id": f"sensor.demo_{i}", "name": n, "humidity_entity": ""} for i, n in
                           enumerate(["Workshop", "Paint Bay", "Store Room", "Office"], 1)]
     apply_config(cfg)
     return cfg
@@ -162,18 +167,27 @@ def init_db():
             ldate TEXT NOT NULL, dow INTEGER NOT NULL, mins INTEGER NOT NULL,
             PRIMARY KEY(sensor, ts))""")
         con.execute("CREATE INDEX IF NOT EXISTS idx_when ON readings(ldate, mins)")
+        if "hum" not in [c[1] for c in con.execute("PRAGMA table_info(readings)")]:
+            con.execute("ALTER TABLE readings ADD COLUMN hum REAL")  # humidity, added in 1.6.0
 
 
-def row(sensor, ts, temp):
+def row(sensor, ts, temp, hum=None):
     d = datetime.fromtimestamp(ts, TZ)
     return (sensor, ts, round(temp, 2), d.strftime("%Y-%m-%d"), d.weekday(),
-            d.hour * 60 + d.minute)
+            d.hour * 60 + d.minute, None if hum is None else round(hum, 1))
+
+
+INSERT = "INSERT OR IGNORE INTO readings(sensor,ts,temp,ldate,dow,mins,hum) VALUES(?,?,?,?,?,?,?)"
+# When a reading already exists but has no humidity yet, fill the humidity in.
+UPSERT = INSERT.replace("OR IGNORE ", "") + (
+    " ON CONFLICT(sensor,ts) DO UPDATE SET hum=excluded.hum"
+    " WHERE readings.hum IS NULL AND excluded.hum IS NOT NULL")
 
 
 def store(rows):
     if rows:
         with db() as con:
-            con.executemany("INSERT OR IGNORE INTO readings VALUES(?,?,?,?,?,?)", rows)
+            con.executemany(INSERT, rows)
 
 
 # ---------- data collection ----------
@@ -183,13 +197,18 @@ def demo_temp(i, ts):
     return 14 + 2 * i + 3.5 * math.cos(day) + 2 * math.sin(ts / 600000 + i) + rnd.uniform(-0.3, 0.3)
 
 
+def demo_hum(i, ts):
+    day = 2 * math.pi * ((ts % 86400) / 86400 - 0.1)
+    return 52 + 3 * i + 9 * math.cos(day) + 4 * math.sin(ts / 400000 + i) + random.Random(ts * 3 + i).uniform(-0.5, 0.5)
+
+
 def seed_demo():
     with db() as con:
         if con.execute("SELECT COUNT(*) FROM readings").fetchone()[0]:
             return
     now = int(time.time())
     now -= now % POLL
-    rows = [row(s["entity_id"], ts, demo_temp(i, ts))
+    rows = [row(s["entity_id"], ts, demo_temp(i, ts), demo_hum(i, ts))
             for ts in range(now - 60 * 86400, now, POLL)
             for i, s in enumerate(SENSORS)]
     store(rows)
@@ -203,14 +222,20 @@ def poll_once():
     for i, s in enumerate(list(SENSORS)):
         eid = s["entity_id"]
         try:
+            hum = None
             if DEMO:
-                val = demo_temp(i, ts)
+                val, hum = demo_temp(i, ts), demo_hum(i, ts)
             else:
                 st = ha_get("/states/" + eid)
                 val = float(st["state"])
                 if "F" in str(st.get("attributes", {}).get("unit_of_measurement", "")):
                     val = (val - 32) * 5 / 9
-            rows.append(row(eid, ts, val))
+                if s.get("humidity_entity"):
+                    try:
+                        hum = float(ha_get("/states/" + s["humidity_entity"])["state"])
+                    except Exception:
+                        hum = None  # no humidity sensor, or it has no value yet
+            rows.append(row(eid, ts, val, hum))
             STATUS[eid] = ""
         except Exception as e:
             msg = str(e)
@@ -283,6 +308,10 @@ def r1(v):
 def run_query(q):
     f = parse_filter(q)
     w, p = f["where"], f["params"]
+    humidity = q.get("metric", [""])[0] == "humidity"
+    col = "hum" if humidity else "temp"
+    if humidity:
+        w += " AND hum IS NOT NULL"
     span = (f["to"] - f["from"]).days + 1
     bucket = POLL // 60 or 1
     for limit, size in ((2, 0), (8, 30), (35, 60), (100, 180), (10 ** 9, 1440)):
@@ -292,34 +321,35 @@ def run_query(q):
     con = db()
     stats = {}
     for s, avg, mn, mx, n in con.execute(
-            f"SELECT sensor, AVG(temp), MIN(temp), MAX(temp), COUNT(*) FROM readings WHERE {w} GROUP BY sensor", p):
-        lo = con.execute(f"SELECT ts FROM readings WHERE {w} AND sensor=? ORDER BY temp ASC, ts LIMIT 1", p + [s]).fetchone()
-        hi = con.execute(f"SELECT ts FROM readings WHERE {w} AND sensor=? ORDER BY temp DESC, ts LIMIT 1", p + [s]).fetchone()
+            f"SELECT sensor, AVG({col}), MIN({col}), MAX({col}), COUNT(*) FROM readings WHERE {w} GROUP BY sensor", p):
+        lo = con.execute(f"SELECT ts FROM readings WHERE {w} AND sensor=? ORDER BY {col} ASC, ts LIMIT 1", p + [s]).fetchone()
+        hi = con.execute(f"SELECT ts FROM readings WHERE {w} AND sensor=? ORDER BY {col} DESC, ts LIMIT 1", p + [s]).fetchone()
         stats[s] = {"avg": r1(avg), "min": r1(mn), "max": r1(mx), "count": n,
                     "min_at": fmt_ts(lo[0]), "max_at": fmt_ts(hi[0])}
-    overall = con.execute(f"SELECT AVG(temp), MIN(temp), MAX(temp), COUNT(*) FROM readings WHERE {w}", p).fetchone()
+    overall = con.execute(f"SELECT AVG({col}), MIN({col}), MAX({col}), COUNT(*) FROM readings WHERE {w}", p).fetchone()
     series = {s: [] for s in f["sensors"]}
     for ld, m, s, avg in con.execute(
-            f"SELECT ldate, (mins/{bucket})*{bucket} AS m, sensor, AVG(temp) FROM readings WHERE {w} "
+            f"SELECT ldate, (mins/{bucket})*{bucket} AS m, sensor, AVG({col}) FROM readings WHERE {w} "
             f"GROUP BY ldate, m, sensor ORDER BY ldate, m", p):
         if s in series:
             series[s].append([f"{ld}T{m // 60:02d}:{m % 60:02d}", round(avg, 2)])
     daily = {}
     for ld, s, avg, mn, mx in con.execute(
-            f"SELECT ldate, sensor, AVG(temp), MIN(temp), MAX(temp) FROM readings WHERE {w} "
+            f"SELECT ldate, sensor, AVG({col}), MIN({col}), MAX({col}) FROM readings WHERE {w} "
             f"GROUP BY ldate, sensor ORDER BY ldate", p):
         daily.setdefault(ld, {})[s] = [r1(avg), r1(mn), r1(mx)]
     hourly = None
     if q.get("hourly", [""])[0] in ("1", "true", "on"):
         hours = {}
         for ld, hr, s, avg, mn, mx in con.execute(
-                f"SELECT ldate, mins/60 AS hr, sensor, AVG(temp), MIN(temp), MAX(temp) FROM readings WHERE {w} "
+                f"SELECT ldate, mins/60 AS hr, sensor, AVG({col}), MIN({col}), MAX({col}) FROM readings WHERE {w} "
                 f"GROUP BY ldate, hr, sensor ORDER BY ldate, hr", p):
             hours.setdefault(f"{ld} {hr:02d}:00", {})[s] = [r1(avg), r1(mn), r1(mx)]
         hourly = [{"hour": k, "values": v} for k, v in hours.items()]
     con.close()
     return {
         "hourly": hourly,
+        "metric": "humidity" if humidity else "temperature", "unit": "%" if humidity else "\u00b0C",
         "filter": {"from": f["from"].isoformat(), "to": f["to"].isoformat(), "days": f["days"],
                    "start": f["start"], "end": f["end"],
                    "all_sensors": len(f["sensors"]) == len(NAMES)},
@@ -332,16 +362,16 @@ def run_query(q):
     }
 
 
-def temperature_entities():
-    """Temperature sensors known to Home Assistant, for the Settings picker."""
+def temperature_entities(kind="temperature", units=("\u00b0C", "\u00b0F")):
+    """Temperature (or humidity) sensors known to Home Assistant, for the Settings picker."""
     if DEMO:
         return []
     out = []
     try:
         for st in ha_get("/states"):
             eid, a = st.get("entity_id", ""), st.get("attributes", {})
-            if eid.startswith("sensor.") and (a.get("device_class") == "temperature"
-                                              or a.get("unit_of_measurement") in ("\u00b0C", "\u00b0F")):
+            if eid.startswith("sensor.") and (a.get("device_class") == kind
+                                              or (units and a.get("unit_of_measurement") in units)):
                 out.append({"entity_id": eid, "label": a.get("friendly_name") or eid,
                             "state": st.get("state")})
     except Exception as e:
@@ -353,8 +383,8 @@ def current(admin=False):
     con = db()
     out = []
     for eid, name in NAMES.items():
-        r = con.execute("SELECT ts, temp FROM readings WHERE sensor=? ORDER BY ts DESC LIMIT 1", (eid,)).fetchone()
-        out.append({"id": eid, "name": name, "temp": r1(r[1]) if r else None,
+        r = con.execute("SELECT ts, temp, hum FROM readings WHERE sensor=? ORDER BY ts DESC LIMIT 1", (eid,)).fetchone()
+        out.append({"id": eid, "name": name, "temp": r1(r[1]) if r else None, "hum": r1(r[2]) if r else None,
                     "at": fmt_ts(r[0]) if r else None,
                     "stale": bool(r) and time.time() - r[0] > max(3 * POLL, 900),
                     "error": STATUS.get(eid, "")})
@@ -369,18 +399,20 @@ def export_csv(q):
     f = parse_filter(q)
     buf = io.StringIO()
     out = csv.writer(buf)
-    out.writerow(["Date", "Time", "Sensor", "Temperature (C)"])
+    out.writerow(["Date", "Time", "Sensor", "Temperature (C)", "Humidity (%)"])
     con = db()
-    for ts, s, t in con.execute(f"SELECT ts, sensor, temp FROM readings WHERE {f['where']} ORDER BY ts, sensor", f["params"]):
+    for ts, s, t, h in con.execute(f"SELECT ts, sensor, temp, hum FROM readings WHERE {f['where']} ORDER BY ts, sensor", f["params"]):
         d = datetime.fromtimestamp(ts, TZ)
-        out.writerow([d.strftime("%Y-%m-%d"), d.strftime("%H:%M"), NAMES.get(s, s), f"{t:.1f}"])
+        out.writerow([d.strftime("%Y-%m-%d"), d.strftime("%H:%M"), NAMES.get(s, s), f"{t:.1f}",
+                      "" if h is None else f"{h:.1f}"])
     con.close()
-    return buf.getvalue().encode("utf-8-sig"), f"temperatures_{f['from']}_to_{f['to']}.csv"
+    return buf.getvalue().encode("utf-8-sig"), f"readings_{f['from']}_to_{f['to']}.csv"
 
 
 def import_csv(text):
-    """Import past readings. Lines of: entity_id, local date and time, temperature.
-    Existing readings for the same sensor and time are kept, never overwritten."""
+    """Import past readings. Lines of: entity_id, local date and time, temperature,
+    and optionally humidity. Existing temperatures are never overwritten; a humidity
+    value is added to an existing reading only where that reading has none."""
     rows, bad, unknown_names = [], 0, 0
     by_name = {v.lower(): k for k, v in NAMES.items()}
     for line in csv.reader(io.StringIO(text)):
@@ -390,7 +422,7 @@ def import_csv(text):
         if len(line) >= 4 and re.match(r"^\d{4}-\d\d-\d\d$", line[0].strip()):
             # This app's own "Download readings" format: date, time, sensor name, temperature
             eid = by_name.get(line[2].strip().lower(), "")
-            line = [eid, line[0].strip() + " " + line[1].strip(), line[3]]
+            line = [eid, line[0].strip() + " " + line[1].strip(), line[3]] + line[4:5]
             if not eid:
                 unknown_names += 1
                 continue
@@ -405,14 +437,21 @@ def import_csv(text):
         if not ENTITY_RE.match(eid) or not -60 <= temp <= 100:
             bad += 1
             continue
-        rows.append(row(eid, ts, temp))
+        try:
+            hum = float(line[3]) if len(line) > 3 and line[3].strip() != "" else None
+        except ValueError:
+            hum = None
+        if hum is not None and not 0 <= hum <= 100:
+            hum = None
+        rows.append(row(eid, ts, temp, hum))
     with db() as con:
-        before = con.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
-        con.executemany("INSERT OR IGNORE INTO readings VALUES(?,?,?,?,?,?)", rows)
-        after = con.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
+        before = con.execute("SELECT COUNT(*), COUNT(hum) FROM readings").fetchone()
+        con.executemany(UPSERT, rows)
+        now_ = con.execute("SELECT COUNT(*), COUNT(hum) FROM readings").fetchone()
+        before, after, hum_added = before[0], now_[0], now_[1] - before[1]
     dates = sorted(r[3] for r in rows)
     return {"rows_read": len(rows), "added": after - before, "already_present": len(rows) - (after - before),
-            "skipped": bad, "unmatched_sensor_names": unknown_names, "from": dates[0] if dates else None, "to": dates[-1] if dates else None,
+            "skipped": bad, "humidity_values_added": hum_added, "unmatched_sensor_names": unknown_names, "from": dates[0] if dates else None, "to": dates[-1] if dates else None,
             "unknown_sensors": sorted({r[0] for r in rows} - set(NAMES))}
 
 
@@ -512,7 +551,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/settings":
                 if not self.is_admin():
                     return self.send(b'{"error": "Not available here"}', "application/json", code=403)
-                cfg = {"site_name": SITE, "poll_seconds": POLL, "sensors": SENSORS,
+                cfg = {"site_name": SITE, "poll_seconds": POLL, "sensors": SENSORS, "humidity_candidates": temperature_entities("humidity", ()),
                        "candidates": temperature_entities()}
                 self.send(json.dumps(cfg).encode(), "application/json")
             elif path == "/api/query":

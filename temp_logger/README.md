@@ -1,11 +1,12 @@
 # Temperature Logger for Home Assistant
 
-Logs your temperature sensors every 5 minutes and serves a web page where you can:
+Logs your temperature sensors (and their humidity, where they have it) every 5 minutes and serves a web page where you can:
 
 - see the current temperature of each sensor
 - filter by date range, days of the week and time of day (for example Mon-Fri 08:00-18:00)
 - see the average, lowest and highest temperature for whatever is filtered
 - tick "Show hourly" to list every hour in the filtered range for each sensor
+- switch between Temperature and Humidity; every filter, table, chart and report follows the choice
 - print the filtered view as a report (or save it as a PDF), and download the readings as CSV
 
 It runs as a local app (what Home Assistant called an "add-on" before 2026) on Home Assistant OS.
@@ -44,7 +45,7 @@ The **Settings** button is on the page when it is opened from the Home Assistant
 - **Customer logo**: shown top left on the page and reports.
 - **Import past readings**: add earlier readings from a CSV file, including this app's own "Download readings" file when moving to a new installation.
 - **Logging rate**: how often a reading is logged, from every 30 seconds to every hour. Takes effect immediately.
-- **Sensors**: display name and Home Assistant sensor for each one. Typing in the sensor box lists the temperature sensors Home Assistant knows about.
+- **Sensors**: display name, temperature sensor and (optional) humidity sensor for each one. The humidity sensor is filled in automatically when the device has one. Typing in the sensor box lists the temperature sensors Home Assistant knows about.
 
 The logging rate is how often the logger records the latest value Home Assistant holds. How often a sensor itself sends a new value is set on the Shelly device, not here. Logging faster than a sensor reports simply records the same value again.
 

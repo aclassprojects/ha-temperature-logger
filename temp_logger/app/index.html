@@ -16,11 +16,11 @@ header{display:flex;justify-content:space-between;align-items:center;flex-wrap:w
 .brand img.round{width:68px;border-radius:50%;object-fit:cover}
 .by{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .by img{height:46px;width:auto}
-dialog{border:1px solid var(--line);border-radius:12px;padding:20px;width:min(640px,94vw);color:var(--ink)}
+dialog{border:1px solid var(--line);border-radius:12px;padding:20px;width:min(820px,96vw);color:var(--ink)}
 dialog::backdrop{background:rgba(10,25,40,.45)}
 dialog h2{font-size:18px}dialog h3{font-size:14px;margin:18px 0 6px}
 dialog input[type=text],dialog select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:6px;width:100%}
-.srow{display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px;margin-bottom:8px;align-items:center}
+.srow{display:grid;grid-template-columns:1fr 1.5fr 1.5fr auto;gap:8px;margin-bottom:8px;align-items:center}
 .dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;align-items:center}
 #setMsg{margin-right:auto;font-size:13px}
 footer{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);font-size:12px;margin-top:8px}
@@ -88,9 +88,9 @@ svg{width:100%;height:auto;display:block}
     </select></label>
   <div class="muted" style="margin-top:6px">This is how often the logger records the latest value Home Assistant has. Battery sensors decide for themselves when to send a new value, so logging faster than they report just repeats the last value.</div>
   <h3>Sensors</h3>
-  <div class="muted" style="margin-bottom:8px">Display name, then the Home Assistant sensor. Start typing to pick from the temperature sensors Home Assistant knows about.</div>
+  <div class="muted" style="margin-bottom:8px">Display name, the temperature sensor, then its humidity sensor (leave blank if it has none). Start typing to pick from the sensors Home Assistant knows about.</div>
   <div id="setSensors"></div>
-  <datalist id="cands"></datalist>
+  <datalist id="cands"></datalist><datalist id="hcands"></datalist>
   <button id="addSensor">Add a sensor</button>
   <div class="muted" style="margin-top:8px">Removing a sensor hides its history but does not delete it. Pointing a row at a different sensor starts a new history for it.</div>
   <h3>Customer logo</h3>
@@ -98,7 +98,7 @@ svg{width:100%;height:auto;display:block}
   <input type="file" id="logoFile" accept="image/png,image/jpeg"> <button id="logoGo">Upload</button> <button id="logoDel">Remove logo</button>
   <div id="logoMsg" class="muted" style="margin-top:6px"></div>
   <h3>Import past readings</h3>
-  <div class="muted" style="margin-bottom:8px">Add earlier readings from a CSV file: either this page's own "Download readings" file, or lines of sensor ID, date and time, temperature. Readings already stored are never overwritten.</div>
+  <div class="muted" style="margin-bottom:8px">Add earlier readings from a CSV file: either this page's own "Download readings" file, or lines of sensor ID, date and time, temperature and (optionally) humidity. Readings already stored are never overwritten.</div>
   <input type="file" id="impFile" accept=".csv,text/csv"> <button id="impGo">Import</button>
   <div id="impMsg" class="muted" style="margin-top:6px"></div>
   <div class="dlg-foot"><span id="setMsg"></span><button id="setCancel">Cancel</button><button class="primary" id="setSave">Save</button></div>
@@ -139,6 +139,8 @@ svg{width:100%;height:auto;display:block}
     <label class="f">Time to<input type="time" id="end" value="00:00"></label>
   </div>
   <div class="row">
+    <div class="f"><span class="muted" style="font-size:12px">Show</span>
+      <div class="days" id="metric"><label><input type="radio" name="metric" value="temperature" checked>Temperature</label><label><input type="radio" name="metric" value="humidity">Humidity</label></div></div>
     <div class="f"><span class="muted" style="font-size:12px">Sensors</span>
       <div class="days" id="sens"></div></div>
     <div class="f"><span class="muted" style="font-size:12px">Days of the week</span>
@@ -166,7 +168,7 @@ svg{width:100%;height:auto;display:block}
 </section>
 
 <section class="card chart-card">
-  <h2>Temperature over time</h2>
+  <h2 id="chartTitle">Temperature over time</h2>
   <div id="chart"></div>
   <div class="legend" id="legend"></div>
 </section>
@@ -188,7 +190,8 @@ const DAY = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const COL = ["var(--s0)","var(--s1)","var(--s2)","var(--s3)","#6a4c93","#444"];
 const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const nice = s => { const [y,m,d] = s.slice(0,10).split("-"); return `${d}/${m}/${y}` + (s.length>10 ? " "+s.slice(11,16) : ""); };
-const deg = v => v==null ? "-" : v.toFixed(1)+" °C";
+let UNIT = " °C", SITE = "";
+const deg = v => v==null ? "-" : v.toFixed(1)+UNIT;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 $("days").innerHTML = DAY.map((d,i)=>`<label><input type="checkbox" value="${i}" checked>${d}</label>`).join("");
@@ -224,7 +227,8 @@ function params(){
   return new URLSearchParams({from:$("from").value, to:$("to").value,
     days:dayBoxes().filter(b=>b.checked).map(b=>b.value).join(","),
     sensors:[...document.querySelectorAll("#sens input")].filter(b=>b.checked).map(b=>b.value).join(","),
-    start:$("start").value||"00:00", end:$("end").value||"00:00", hourly:$("hourly").checked?"1":""}).toString();
+    start:$("start").value||"00:00", end:$("end").value||"00:00", hourly:$("hourly").checked?"1":"",
+    metric:document.querySelector("#metric input:checked").value}).toString();
 }
 function describe(f){
   const hm = m => String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -238,8 +242,8 @@ function describe(f){
 async function status(){
   try{
     const s = await (await fetch("api/status")).json();
-    document.title = s.site+" temperatures";
-    $("title").textContent = s.site+" temperatures"; $("rtitle").textContent = s.site+" temperature report";
+    SITE = s.site; document.title = s.site+" temperatures";
+    $("title").textContent = s.site+" temperatures";
     $("clock").textContent = "Readings every "+(s.poll_seconds<60 ? s.poll_seconds+" sec" : Math.round(s.poll_seconds/60*10)/10+" min")+". Updated "+nice(s.now.replace(" ","T"));
     $("demo").hidden = !s.demo; $("openSettings").hidden = !s.admin;
     document.querySelectorAll(".clogo").forEach(im => {
@@ -257,7 +261,7 @@ async function status(){
         load(); });
     }
     $("now").innerHTML = s.sensors.map((x,i)=>`<div class="card" style="--c:${COL[i%COL.length]}">
-      <div class="muted">${esc(x.name)}</div><div class="t">${x.temp==null?"-":x.temp.toFixed(1)+"°"}</div>
+      <div class="muted">${esc(x.name)}</div><div class="t">${x.temp==null?"-":x.temp.toFixed(1)+"°"}${x.hum==null?"":` <span style="font-size:17px;font-weight:500;color:var(--muted)">${x.hum.toFixed(0)}% humidity</span>`}</div>
       <div class="muted">${x.at?"at "+nice(x.at.replace(" ","T")):"No readings yet"}</div>
       ${x.error?`<div class="warn">${esc(x.error)}</div>`:x.stale?`<div class="warn">No new reading recently</div>`:""}</div>`).join("")
       || `<div class="card empty">No sensors configured yet.</div>`;
@@ -277,7 +281,7 @@ function chart(data){
   let g="";
   const step = Math.max(1, Math.ceil((y1-y0)/7));
   for(let v=Math.ceil(y0/step)*step; v<=y1; v+=step)
-    g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e8ec"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="#5d6b76">${v}°</text>`;
+    g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e8ec"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="#5d6b76">${v}${UNIT.trim()==="%"?"%":"°"}</text>`;
   const span=x1-x0, n=6;
   for(let i=0;i<=n;i++){ const t=x0+span*i/n, d=new Date(t).toISOString();
     const lab = span<=2*864e5 ? d.slice(8,10)+"/"+d.slice(5,7)+" "+d.slice(11,16) : d.slice(8,10)+"/"+d.slice(5,7);
@@ -299,6 +303,9 @@ async function load(){
   try{ data = await (await fetch("api/query?"+params())).json(); }
   catch(e){ $("summary").textContent="Could not load data."; return; }
   if(data.error){ $("summary").textContent = data.error; return; }
+  const hum = data.metric === "humidity"; UNIT = hum ? " %" : " °C";
+  $("chartTitle").textContent = (hum ? "Humidity" : "Temperature") + " over time";
+  $("rtitle").textContent = SITE + (hum ? " humidity report" : " temperature report");
   const text = describe(data.filter) + (data.filter.all_sensors ? "" : ", " + data.sensors.map(s=>s.name).join(" and ") + " only");
   $("summary").textContent = "Showing: "+text;
   $("rfilter").textContent = "Period: "+text;
@@ -332,8 +339,12 @@ function sensorRow(s){
   const d = document.createElement("div"); d.className = "srow";
   d.innerHTML = `<input type="text" placeholder="Name, e.g. Workshop" maxlength="40" value="${esc(s.name||"")}">
     <input type="text" list="cands" placeholder="sensor.example_temperature" value="${esc(s.entity_id||"")}">
+    <input type="text" list="hcands" placeholder="humidity sensor (optional)" value="${esc(s.humidity_entity||"")}">
     <button title="Remove this sensor">Remove</button>`;
   d.querySelector("button").onclick = () => d.remove();
+  const [, te, he] = d.querySelectorAll("input");
+  te.onchange = () => { const g = te.value.trim().toLowerCase().replace(/_temperature$/, "_humidity");
+    if (!he.value && g !== te.value.trim().toLowerCase() && [...$("hcands").options].some(o => o.value === g)) he.value = g; };
   $("setSensors").appendChild(d);
 }
 $("openSettings").onclick = async () => {
@@ -346,7 +357,8 @@ $("openSettings").onclick = async () => {
     $("setPoll").add(new Option("every "+c.poll_seconds+" seconds", c.poll_seconds));
   $("setPoll").value = c.poll_seconds;
   $("setSensors").innerHTML = ""; c.sensors.forEach(sensorRow);
-  $("cands").innerHTML = (c.candidates||[]).map(x => `<option value="${esc(x.entity_id)}">${esc(x.label)} (${esc(x.state)})</option>`).join("");
+  const opts = l => (l||[]).map(x => `<option value="${esc(x.entity_id)}">${esc(x.label)} (${esc(x.state)})</option>`).join("");
+  $("cands").innerHTML = opts(c.candidates); $("hcands").innerHTML = opts(c.humidity_candidates);
   $("dlg").showModal();
 };
 function alertMsg(t){ $("summary").textContent = t; }
@@ -354,9 +366,10 @@ $("addSensor").onclick = () => sensorRow({});
 $("setCancel").onclick = () => $("dlg").close();
 $("setSave").onclick = async () => {
   const sensors = [...document.querySelectorAll("#setSensors .srow")].map(r => { const i = r.querySelectorAll("input");
-    return {name:i[0].value.trim(), entity_id:i[1].value.trim().toLowerCase()}; }).filter(x => x.entity_id);
-  const bad = sensors.find(x => !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(x.entity_id));
-  if (bad){ $("setMsg").textContent = `"${bad.entity_id}" is not a valid sensor ID`; return; }
+    return {name:i[0].value.trim(), entity_id:i[1].value.trim().toLowerCase(), humidity_entity:i[2].value.trim().toLowerCase()}; }).filter(x => x.entity_id);
+  const ok = v => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(v);
+  const bad = sensors.find(x => !ok(x.entity_id) || (x.humidity_entity && !ok(x.humidity_entity)));
+  if (bad){ $("setMsg").textContent = `"${ok(bad.entity_id) ? bad.humidity_entity : bad.entity_id}" is not a valid sensor ID`; return; }
   $("setMsg").textContent = "Saving...";
   try{
     const r = await (await fetch("api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
@@ -379,13 +392,14 @@ $("impGo").onclick = async () => {
   $("impMsg").textContent = "Importing...";
   try{
     const r = await (await fetch("api/import", {method:"POST", headers:{"Content-Type":"text/csv"}, body: await f.text()})).json();
-    $("impMsg").textContent = r.error ? r.error : `Added ${r.added} readings (${r.from} to ${r.to}). ${r.already_present} were already stored, ${r.skipped} lines skipped.`
+    $("impMsg").textContent = r.error ? r.error : `Added ${r.added} readings (${r.from} to ${r.to}). ${r.already_present} were already stored, ${r.skipped} lines skipped.` + (r.humidity_values_added ? ` Humidity added to ${r.humidity_values_added} readings.` : "")
       + (r.unmatched_sensor_names ? ` ${r.unmatched_sensor_names} lines had a sensor name that is not in your sensor list.` : "")
       + (r.unknown_sensors && r.unknown_sensors.length ? " Not in your sensor list: " + r.unknown_sensors.join(", ") : "");
     load();
   }catch(e){ $("impMsg").textContent = "Import failed."; }
 };
 $("hourly").onchange = () => load();
+document.querySelectorAll("#metric input").forEach(b => b.onchange = () => load());
 $("apply").onclick = load;
 $("print").onclick = async () => { await load(); window.print(); };
 $("csv").onclick = () => { location.href = "api/export.csv?"+params(); };

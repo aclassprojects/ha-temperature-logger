@@ -1,8 +1,8 @@
 name: "Temperature Logger"
-version: "1.5.0"
+version: "1.6.0"
 slug: "temp_logger"
 url: "https://github.com/aclassprojects/ha-temperature-logger"
-description: "Logs temperature sensors and serves a web page with filters, averages and printable reports"
+description: "Logs temperature and humidity sensors and serves a web page with filters, averages and printable reports"
 arch:
   - aarch64
   - amd64
@@ -30,3 +30,4 @@ schema:
   sensors:
     - entity_id: str
       name: str
+      humidity_entity: "str?"
