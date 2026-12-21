@@ -5,6 +5,7 @@ Logs your temperature sensors every 5 minutes and serves a web page where you ca
 - see the current temperature of each sensor
 - filter by date range, days of the week and time of day (for example Mon-Fri 08:00-18:00)
 - see the average, lowest and highest temperature for whatever is filtered
+- tick "Show hourly" to list every hour in the filtered range for each sensor
 - print the filtered view as a report (or save it as a PDF), and download the readings as CSV
 
 It runs as a local app (what Home Assistant called an "add-on" before 2026) on Home Assistant OS.

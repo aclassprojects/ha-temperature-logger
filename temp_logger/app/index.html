@@ -151,6 +151,7 @@ svg{width:100%;height:auto;display:block}
     </div>
   </div>
   <div class="row" style="margin:0">
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="hourly" style="width:18px;height:18px"> Show hourly</label>
     <button class="primary" id="apply">Apply filter</button>
     <button id="print">Print / save report as PDF</button>
     <button id="csv">Download readings (CSV)</button>
@@ -173,6 +174,10 @@ svg{width:100%;height:auto;display:block}
 <section class="card">
   <h2>Daily breakdown <span class="muted">(average, with lowest and highest)</span></h2>
   <div class="scroll"><table id="daily"></table></div>
+</section>
+<section class="card" id="hourlyCard" hidden>
+  <h2>Hourly breakdown <span class="muted" id="hourlyNote"></span></h2>
+  <div class="scroll"><table id="hourlyTable"></table></div>
 </section>
 <footer class="no-print"><span>Monitoring system by</span><img src="static/a-class.png" alt="A Class Plumbing &amp; Electrical Ltd"></footer>
 </main>
@@ -219,7 +224,7 @@ function params(){
   return new URLSearchParams({from:$("from").value, to:$("to").value,
     days:dayBoxes().filter(b=>b.checked).map(b=>b.value).join(","),
     sensors:[...document.querySelectorAll("#sens input")].filter(b=>b.checked).map(b=>b.value).join(","),
-    start:$("start").value||"00:00", end:$("end").value||"00:00"}).toString();
+    start:$("start").value||"00:00", end:$("end").value||"00:00", hourly:$("hourly").checked?"1":""}).toString();
 }
 function describe(f){
   const hm = m => String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -311,6 +316,17 @@ async function load(){
       return `<tr><td>${wd} ${nice(d.date)}</td>${data.sensors.map(s=>{ const v=d.values[s.id];
         return `<td>${v?`<b>${v[0].toFixed(1)}</b> <span class="muted">(${v[1].toFixed(1)} to ${v[2].toFixed(1)})</span>`:"-"}</td>`; }).join("")}</tr>`; }).join("") + "</tbody>"
     : `<tbody><tr><td class="empty">No readings match this filter.</td></tr></tbody>`;
+  $("hourlyCard").hidden = !data.hourly;
+  if (data.hourly){
+    $("hourlyNote").textContent = `(average for each hour that has readings, ${data.hourly.length} hours)`;
+    let last = "";
+    $("hourlyTable").innerHTML = data.hourly.length ? `<thead><tr><th>Date</th><th style="text-align:left">Hour</th>${data.sensors.map(s=>`<th>${esc(s.name)}</th>`).join("")}</tr></thead><tbody>`
+      + data.hourly.map(h=>{ const d = h.hour.slice(0,10), first = d !== last; last = d;
+        const wd = DAY[(new Date(d+"T12:00:00Z").getUTCDay()+6)%7];
+        return `<tr${first?' style="border-top:2px solid var(--ink)"':""}><td>${first?wd+" "+nice(d):""}</td><td style="text-align:left">${h.hour.slice(11)}</td>${data.sensors.map(s=>{ const v=h.values[s.id];
+          return `<td>${v?`<b>${v[0].toFixed(1)}</b>`+(v[1]!==v[2]?` <span class="muted">(${v[1].toFixed(1)} to ${v[2].toFixed(1)})</span>`:""):"-"}</td>`; }).join("")}</tr>`; }).join("") + "</tbody>"
+      : `<tbody><tr><td class="empty">No readings match this filter.</td></tr></tbody>`;
+  }
 }
 function sensorRow(s){
   const d = document.createElement("div"); d.className = "srow";
@@ -369,6 +385,7 @@ $("impGo").onclick = async () => {
     load();
   }catch(e){ $("impMsg").textContent = "Import failed."; }
 };
+$("hourly").onchange = () => load();
 $("apply").onclick = load;
 $("print").onclick = async () => { await load(); window.print(); };
 $("csv").onclick = () => { location.href = "api/export.csv?"+params(); };

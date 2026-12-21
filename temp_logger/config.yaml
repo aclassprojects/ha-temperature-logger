@@ -1,5 +1,5 @@
 name: "Temperature Logger"
-version: "1.4.0"
+version: "1.5.0"
 slug: "temp_logger"
 url: "https://github.com/aclassprojects/ha-temperature-logger"
 description: "Logs temperature sensors and serves a web page with filters, averages and printable reports"

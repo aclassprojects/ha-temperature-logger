@@ -309,8 +309,17 @@ def run_query(q):
             f"SELECT ldate, sensor, AVG(temp), MIN(temp), MAX(temp) FROM readings WHERE {w} "
             f"GROUP BY ldate, sensor ORDER BY ldate", p):
         daily.setdefault(ld, {})[s] = [r1(avg), r1(mn), r1(mx)]
+    hourly = None
+    if q.get("hourly", [""])[0] in ("1", "true", "on"):
+        hours = {}
+        for ld, hr, s, avg, mn, mx in con.execute(
+                f"SELECT ldate, mins/60 AS hr, sensor, AVG(temp), MIN(temp), MAX(temp) FROM readings WHERE {w} "
+                f"GROUP BY ldate, hr, sensor ORDER BY ldate, hr", p):
+            hours.setdefault(f"{ld} {hr:02d}:00", {})[s] = [r1(avg), r1(mn), r1(mx)]
+        hourly = [{"hour": k, "values": v} for k, v in hours.items()]
     con.close()
     return {
+        "hourly": hourly,
         "filter": {"from": f["from"].isoformat(), "to": f["to"].isoformat(), "days": f["days"],
                    "start": f["start"], "end": f["end"],
                    "all_sensors": len(f["sensors"]) == len(NAMES)},
